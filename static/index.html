@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>BMW Service — Отчёты</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 20px;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      margin-top: 10px;
+    }
+    th, td {
+      border: 1px solid #ccc;
+      padding: 8px;
+      text-align: left;
+    }
+    th {
+      background-color: #f2f2f2;
+      cursor: pointer;
+    }
+    input.filter {
+      margin: 10px 0;
+      padding: 6px;
+      width: 300px;
+    }
+    .order-link {
+      color: #0056b3;
+      cursor: pointer;
+      text-decoration: underline;
+    }
+    button {
+      padding: 6px 12px;
+      margin-right: 8px;
+      margin-bottom: 10px;
+    }
+  </style>
+</head>
+<body>
+  <h2>BMW Service — Отчёты</h2>
+  <p>Авторизован как: <span id="role">—</span></p>
+  <button onclick="logout()">Выйти</button>
+
+  <!-- Админ-панель -->
+  <div id="admin" style="display:none;">
+    <h3>Админ-панель</h3>
+    <button onclick="loadAdminReport('clients-cars')">Клиенты и автомобили</button>
+    <button onclick="loadAdminReport('parts-suppliers')">Детали и поставщики</button>
+    <br><br>
+    <input type="text" id="admin-filter" placeholder="Фильтр по всем полям" oninput="applyAdminFilter()">
+    <table id="admin-table"></table>
+  </div>
+
+  <!-- Мастер-панель -->
+  <div id="master" style="display:none;">
+    <h3>Мои активные заказы</h3>
+    <input type="text" id="master-filter" placeholder="Фильтр по всем полям" oninput="applyMasterFilter()">
+    <table id="master-table"></table>
+  </div>
+
+  <!-- Детали заказа -->
+  <div id="parts" style="display:none; margin-top: 20px;">
+    <h3>Детали заказа №<span id="order-id"></span></h3>
+    <button onclick="backToOrders()">← Назад к заказам</button>
+    <input type="text" id="parts-filter" placeholder="Фильтр по деталям" oninput="applyPartsFilter()">
+    <table id="parts-table"></table>
+  </div>
+
+  <script>
+    let token = localStorage.getItem('token');
+    let role = localStorage.getItem('role');
+
+    if (!token) {
+      window.location.href = '/auth.html';
+    } else {
+      document.getElementById('role').innerText = role;
+      if (role === 'app_admin') {
+        document.getElementById('admin').style.display = 'block';
+        loadAdminReport('clients-cars');
+      } else if (role === 'service_master') {
+        document.getElementById('master').style.display = 'block';
+        loadReport('/reports/master/orders', 'master', renderMasterTable);
+      }
+    }
+
+    // === Общая функция загрузки ===
+    async function loadReport(url, key, renderFn) {
+      const res = await fetch(url, {
+        headers: { 'Authorization': 'Bearer ' + token }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        window[key + 'Data'] = data;
+        renderFn(data);
+      } else {
+        document.getElementById(key + '-table').innerHTML = '<tr><td>Ошибка загрузки</td></tr>';
+      }
+    }
+
+    // === АДМИН ===
+    let adminCurrentData = [];
+    let adminCurrentReport = 'clients-cars';
+    let adminSort = { field: null, dir: 'asc' };
+
+    async function loadAdminReport(reportType) {
+      adminCurrentReport = reportType;
+      const url = `/reports/admin/${reportType}`;
+      await loadReport(url, 'admin', renderAdminTable);
+      document.getElementById('admin-filter').value = '';
+    }
+
+    function renderAdminTable(data) {
+      adminCurrentData = data;
+      adminSort = { field: null, dir: 'asc' };
+      updateAdminTable();
+    }
+
+    function updateAdminTable() {
+      const data = [...adminCurrentData];
+      const field = adminSort.field;
+      if (field) {
+        data.sort((a, b) => {
+          let va = a[field] ?? '', vb = b[field] ?? '';
+          if (typeof va === 'string') { va = va.toLowerCase(); vb = vb.toLowerCase(); }
+          if (va < vb) return adminSort.dir === 'asc' ? -1 : 1;
+          if (va > vb) return adminSort.dir === 'asc' ? 1 : -1;
+          return 0;
+        });
+      }
+
+      if (!data || data.length === 0) {
+        document.getElementById('admin-table').innerHTML = '<tr><td>Нет данных</td></tr>';
+        return;
+      }
+
+      const fields = Object.keys(data[0]);
+      let ths = fields.map(f => `<th onclick="sortAdmin('${f}')">${f} ${f === adminSort.field ? (adminSort.dir === 'asc' ? '↑' : '↓') : ''}</th>`).join('');
+      let rows = data.map(row => `<tr>${fields.map(f => `<td>${row[f] || ''}</td>`).join('')}</tr>`).join('');
+      document.getElementById('admin-table').innerHTML = `<tr>${ths}</tr>${rows}`;
+      applyAdminFilter();
+    }
+
+    function sortAdmin(field) {
+      if (adminSort.field === field) {
+        adminSort.dir = adminSort.dir === 'asc' ? 'desc' : 'asc';
+      } else {
+        adminSort.field = field;
+        adminSort.dir = 'asc';
+      }
+      updateAdminTable();
+    }
+
+    function applyAdminFilter() {
+      const query = document.getElementById('admin-filter')?.value.toLowerCase() || '';
+      const rows = document.querySelectorAll('#admin-table tr');
+      for (let i = 1; i < rows.length; i++) {
+        rows[i].style.display = rows[i].textContent.toLowerCase().includes(query) ? '' : 'none';
+      }
+    }
+
+    // === МАСТЕР ===
+    let masterData = [];
+    let masterSort = { field: null, dir: 'asc' };
+
+    function renderMasterTable(data) {
+      masterData = data;
+      masterSort = { field: null, dir: 'asc' };
+      updateMasterTable();
+    }
+
+    function updateMasterTable() {
+      const data = [...masterData];
+      const field = masterSort.field;
+      if (field) {
+        data.sort((a, b) => {
+          let va = a[field] ?? '', vb = b[field] ?? '';
+          if (typeof va === 'string') { va = va.toLowerCase(); vb = vb.toLowerCase(); }
+          if (va < vb) return masterSort.dir === 'asc' ? -1 : 1;
+          if (va > vb) return masterSort.dir === 'asc' ? 1 : -1;
+          return 0;
+        });
+      }
+
+      if (!data || data.length === 0) {
+        document.getElementById('master-table').innerHTML = '<tr><td>Нет данных</td></tr>';
+        return;
+      }
+
+      const fields = Object.keys(data[0]);
+      let ths = fields.map(f => `<th onclick="sortMaster('${f}')">${f} ${f === masterSort.field ? (masterSort.dir === 'asc' ? '↑' : '↓') : ''}</th>`).join('');
+      let rows = data.map(row => {
+        let cells = fields.map(f => {
+          if (f === 'ID заказа') {
+            return `<td><span class="order-link" onclick="showOrderParts(${row[f]})">${row[f]}</span></td>`;
+          }
+          return `<td>${row[f] || ''}</td>`;
+        }).join('');
+        return `<tr>${cells}</tr>`;
+      }).join('');
+      document.getElementById('master-table').innerHTML = `<tr>${ths}</tr>${rows}`;
+      applyMasterFilter();
+    }
+
+    function sortMaster(field) {
+      if (masterSort.field === field) {
+        masterSort.dir = masterSort.dir === 'asc' ? 'desc' : 'asc';
+      } else {
+        masterSort.field = field;
+        masterSort.dir = 'asc';
+      }
+      updateMasterTable();
+    }
+
+    function applyMasterFilter() {
+      const query = document.getElementById('master-filter')?.value.toLowerCase() || '';
+      const rows = document.querySelectorAll('#master-table tr');
+      for (let i = 1; i < rows.length; i++) {
+        rows[i].style.display = rows[i].textContent.toLowerCase().includes(query) ? '' : 'none';
+      }
+    }
+
+    // === ДЕТАЛИ ЗАКАЗА ===
+    let partsData = [];
+    let partsSort = { field: null, dir: 'asc' };
+
+    async function showOrderParts(orderId) {
+      document.getElementById('order-id').innerText = orderId;
+      document.getElementById('master').style.display = 'none';
+      document.getElementById('parts').style.display = 'block';
+      await loadReport(`/reports/master/orders/${orderId}/parts`, 'parts', renderPartsTable);
+      document.getElementById('parts-filter').value = '';
+    }
+
+    function renderPartsTable(data) {
+      partsData = data;
+      partsSort = { field: null, dir: 'asc' };
+      updatePartsTable();
+    }
+
+    function updatePartsTable() {
+      const data = [...partsData];
+      const field = partsSort.field;
+      if (field) {
+        data.sort((a, b) => {
+          let va = a[field] ?? '', vb = b[field] ?? '';
+          if (typeof va === 'string') { va = va.toLowerCase(); vb = vb.toLowerCase(); }
+          if (va < vb) return partsSort.dir === 'asc' ? -1 : 1;
+          if (va > vb) return partsSort.dir === 'asc' ? 1 : -1;
+          return 0;
+        });
+      }
+
+      if (!data || data.length === 0) {
+        document.getElementById('parts-table').innerHTML = '<tr><td>Нет данных</td></tr>';
+        return;
+      }
+
+      const fields = Object.keys(data[0]);
+      let ths = fields.map(f => `<th onclick="sortParts('${f}')">${f} ${f === partsSort.field ? (partsSort.dir === 'asc' ? '↑' : '↓') : ''}</th>`).join('');
+      let rows = data.map(row => `<tr>${fields.map(f => `<td>${row[f] || ''}</td>`).join('')}</tr>`).join('');
+      document.getElementById('parts-table').innerHTML = `<tr>${ths}</tr>${rows}`;
+      applyPartsFilter();
+    }
+
+    function sortParts(field) {
+      if (partsSort.field === field) {
+        partsSort.dir = partsSort.dir === 'asc' ? 'desc' : 'asc';
+      } else {
+        partsSort.field = field;
+        partsSort.dir = 'asc';
+      }
+      updatePartsTable();
+    }
+
+    function applyPartsFilter() {
+      const query = document.getElementById('parts-filter')?.value.toLowerCase() || '';
+      const rows = document.querySelectorAll('#parts-table tr');
+      for (let i = 1; i < rows.length; i++) {
+        rows[i].style.display = rows[i].textContent.toLowerCase().includes(query) ? '' : 'none';
+      }
+    }
+
+    function backToOrders() {
+      document.getElementById('parts').style.display = 'none';
+      document.getElementById('master').style.display = 'block';
+    }
+
+    function logout() {
+      localStorage.clear();
+      window.location.href = '/auth.html';
+    }
+  </script>
+</body>
+</html>

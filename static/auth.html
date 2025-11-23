@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>Вход — BMW Service</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 500px; margin: 60px auto; padding: 20px; }
+    input { width: 100%; padding: 10px; margin: 8px 0; box-sizing: border-box; }
+    button { padding: 12px 20px; background: #0056b3; color: white; border: none; cursor: pointer; width: 100%; }
+    button:hover { background: #004494; }
+    .link { display: block; text-align: center; margin-top: 15px; color: #0056b3; text-decoration: none; }
+    .link:hover { text-decoration: underline; }
+    .error { color: red; margin-top: 10px; text-align: center; }
+  </style>
+</head>
+<body>
+  <h2>Вход в систему</h2>
+
+  <form id="loginForm">
+    <input type="tel" id="phone" placeholder="Телефон" required>
+    <input type="password" id="password" placeholder="Пароль" required minlength="6">
+    <button type="submit">Войти</button>
+  </form>
+
+  <div id="message" class="error"></div>
+
+  <a href="/register.html" class="link">➡️ Зарегистрироваться</a>
+
+  <script>
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const phone = document.getElementById('phone').value;
+      const password = document.getElementById('password').value;
+      const msg = document.getElementById('message');
+
+      const res = await fetch('/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone, password })
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        localStorage.setItem('token', data.access_token);
+        localStorage.setItem('role', data.role);
+        window.location.href = '/index.html';
+      } else {
+        const err = await res.json().catch(() => ({}));
+        msg.textContent = `Ошибка: ${err.detail || 'Неверный телефон или пароль'}`;
+      }
+    });
+  </script>
+</body>
+</html>

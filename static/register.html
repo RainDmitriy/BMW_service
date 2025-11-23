@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>Регистрация — BMW Service</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 600px; margin: 40px auto; padding: 20px; }
+    input { width: 100%; padding: 8px; margin: 6px 0; box-sizing: border-box; }
+    button { padding: 10px 20px; background: #0056b3; color: white; border: none; cursor: pointer; }
+    button:hover { background: #004494; }
+    .error { color: red; margin-top: 10px; }
+  </style>
+</head>
+<body>
+  <h2>Регистрация сотрудника</h2>
+  <p>Для регистрации необходимы: рабочий телефон из таблицы <code>employees</code>.</p>
+
+  <form id="regForm">
+    <label>Телефон (как в таблице employees):</label>
+    <input type="tel" id="phone" required placeholder="+79001110001">
+
+    <label>Пароль:</label>
+    <input type="password" id="password" required minlength="6" placeholder="минимум 6 символов">
+
+    <button type="submit">Зарегистрироваться</button>
+  </form>
+
+  <div id="message" class="error"></div>
+
+  <p><a href="/auth.html">Уже есть аккаунт? Войти</a></p>
+
+  <script>
+    document.getElementById('regForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const phone = document.getElementById('phone').value;
+      const password = document.getElementById('password').value;
+      const msg = document.getElementById('message');
+
+      const res = await fetch('/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone, password })
+      });
+
+      if (res.ok) {
+        msg.style.color = 'green';
+        msg.textContent = 'Регистрация успешна! Ожидайте активации администратором.';
+        document.getElementById('regForm').reset();
+      } else {
+        const err = await res.json().catch(() => ({}));
+        msg.textContent = `Ошибка: ${err.detail || 'Неизвестная ошибка'}`;
+      }
+    });
+  </script>
+</body>
+</html>
